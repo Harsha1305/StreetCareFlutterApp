@@ -1,0 +1,90 @@
+// PROPOSED v2 rules for the collections the mobile apps use.
+// NOT deployed. Merge into StreetCareAndroid/firestore.rules after checking the web app,
+// which may depend on today's open rules (see mvvm-v2.md section 3.6).
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function userType() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('Type', '');
+    }
+    function isModerator() {
+      return signedIn() && userType() in ['Street Care Hub Leader', 'Admin'];
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isModerator();
+      allow create: if isOwner(uid) && !('Type' in request.resource.data);
+      // Owners edit their profile but never their own role.
+      allow update: if (isOwner(uid) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['Type']))
+                    || isModerator();
+      allow delete: if isOwner(uid);
+    }
+
+    // «proposed» public mirror (name, role, photo only), written by a Cloud Function.
+    match /publicProfiles/{uid} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    function logAllowedFields(data) {
+      return data.keys().hasOnly([
+        'userId', 'outreachId', 'firstName', 'lastName', 'email', 'phoneNumber',
+        'interactionDate', 'startTimestamp', 'endTimestamp', 'listOfSupportsProvided',
+        'numPeopleHelped', 'carePackagesDistributed', 'carePackageContents',
+        'numPeopleJoined', 'addr1', 'addr2', 'city', 'state', 'zipcode',
+        'country', 'helpRequestCount', 'helpRequestDocIds', 'isPublic',
+        'status', 'lastModifiedTimestamp', 'lastActionPerformed', 'isFlagged', 'flaggedByUser',
+        // «proposed» v2 fields
+        'timezone', 'locationDescription', 'otherSupport', 'createdAt', 'approvedAt'
+      ]);
+    }
+
+    match /InteractionLog/{id} {
+      // Contact fields are still readable on approved docs: move the public feed to a
+      // publicInteractionLogs mirror to hide them completely.
+      allow read: if (resource.data.isPublic == true && resource.data.status == 'approved')
+                  || isOwner(resource.data.userId) || isModerator();
+      allow create: if isOwner(request.resource.data.userId)
+                    && request.resource.data.status == 'pending'
+                    && logAllowedFields(request.resource.data);
+      allow update: if (isOwner(resource.data.userId) && resource.data.status == 'pending'
+                        && logAllowedFields(request.resource.data)
+                        && request.resource.data.status == 'pending')
+                    || (signedIn() && onlyChanges(['isFlagged', 'flaggedByUser'])
+                        && request.resource.data.flaggedByUser == request.auth.uid)
+                    || isModerator();
+      allow delete: if (isOwner(resource.data.userId) && resource.data.status == 'pending') || isModerator();
+    }
+    match /InteractionLogDev/{id} {
+      allow read, write: if signedIn();
+    }
+
+    match /HelpRequest/{id} {
+      function parentOwner(logId) {
+        return get(/databases/$(database)/documents/InteractionLog/$(logId)).data.userId;
+      }
+      allow read: if isModerator() || (signedIn() && parentOwner(resource.data.interactionLogDocId) == request.auth.uid);
+      // Created in the same batch as the parent log, so use getAfter.
+      allow create: if signedIn()
+        && getAfter(/databases/$(database)/documents/InteractionLog/$(request.resource.data.interactionLogDocId)).data.userId == request.auth.uid;
+      allow update, delete: if isModerator();
+    }
+    match /HelpRequestDev/{id} {
+      allow read, write: if signedIn();
+    }
+
+    match /flags/{id} {
+      allow create: if signedIn() && request.resource.data.reporterId == request.auth.uid;
+      allow read, update: if isModerator();
+    }
+
+    match /communityStats/{doc} { allow read: if true; allow write: if false; }
+    match /activity/{doc} { allow read: if signedIn(); allow write: if false; }
+  }
+}

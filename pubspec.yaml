@@ -1,0 +1,44 @@
+name: streetcare
+description: StreetCare v2.0 - Flutter app for Android and iOS (MVVM with Provider/ChangeNotifier, Firebase backend).
+publish_to: "none"
+version: 2.0.0+1
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # State management + DI: ViewModels are ChangeNotifiers, wired with MultiProvider
+  provider: ^6.1.2
+  # Navigation (StatefulShellRoute for the 4 bottom tabs)
+  go_router: ^14.6.2
+  # HTTP for the YouTube Data API (and a REST backend, if one is ever added)
+  dio: ^5.7.0
+
+  # Firebase (same project as the Kotlin app: streetcare-d0f33)
+  firebase_core: ^3.8.1
+  firebase_auth: ^5.3.4
+  cloud_firestore: ^5.6.0
+  firebase_storage: ^12.3.7
+  firebase_remote_config: ^5.1.6
+  google_sign_in: ^6.2.2
+
+  # Local storage: draft (personal data -> secure storage), simple flags
+  flutter_secure_storage: ^9.2.2
+  shared_preferences: ^2.3.3
+
+  intl: ^0.20.3
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

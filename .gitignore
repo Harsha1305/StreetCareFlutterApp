@@ -1,0 +1,11 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+*.iml
+.DS_Store
+# Firebase config files are per-developer; generate with `flutterfire configure`
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
