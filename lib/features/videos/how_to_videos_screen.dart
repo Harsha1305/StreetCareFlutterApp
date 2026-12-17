@@ -20,14 +20,27 @@ class HowToVideosViewModel extends ViewModel<HowToVideosUiState> {
   HowToVideosViewModel(this._repo) : super(const HowToVideosUiState());
   final VideoRepository _repo;
 
+  /// Bumped by every load; a response from an older load is dropped.
+  int _generation = 0;
+
+  /// Shows playlist [index]. Tapping the shown playlist again only reloads it after an error.
   Future<void> select(int index) async {
+    if (index == state.selected && (state.isLoading || state.videos.isNotEmpty)) return;
+    final gen = ++_generation;
     state = HowToVideosUiState(selected: index, isLoading: true);
     final r = await _repo.playlist(Playlist.all[index].id);
-    if (state.selected != index) return; // user switched playlists meanwhile
+    if (gen != _generation) return; // the user switched playlists meanwhile
     state = switch (r) {
       Success(:final value) => HowToVideosUiState(selected: index, videos: value),
-      Failure() => HowToVideosUiState(selected: index, error: "Couldn't load videos."),
+      Failure(:final failure) => HowToVideosUiState(selected: index, error: _message(failure)),
     };
+  }
+
+  static String _message(AppFailure f) {
+    debugPrint('How-to videos: $f');
+    return f.kind == FailureKind.network
+        ? "Couldn't load videos. Check your connection and tap the playlist to retry."
+        : "Videos aren't available right now.";
   }
 }
 
@@ -67,38 +80,60 @@ class _HowToVideosScreenState extends State<HowToVideosScreen> {
             ),
           ),
         ),
-        Expanded(
-          child: s.isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : s.error != null
-                  ? ScEmptyState(message: s.error!, icon: Icons.wifi_off)
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        for (final v in s.videos)
-                          Card(
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: () => launchUrl(v.watchUrl, mode: LaunchMode.externalApplication),
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                                if (v.thumbnailUrl != null)
-                                  AspectRatio(
-                                    aspectRatio: 16 / 9,
-                                    child: Image.network(v.thumbnailUrl!,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const ColoredBox(color: ScColors.screen)),
-                                  ),
-                                Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Text(v.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                ),
-                              ]),
-                            ),
-                          ),
-                      ],
-                    ),
-        ),
+        Expanded(child: _body(s)),
       ]),
+    );
+  }
+
+  Widget _body(HowToVideosUiState s) {
+    if (s.isLoading) return const Center(child: CircularProgressIndicator());
+    if (s.error != null) return ScEmptyState(message: s.error!, icon: Icons.wifi_off);
+    if (s.videos.isEmpty) return const ScEmptyState(message: 'No videos in this playlist yet.', icon: Icons.video_library_outlined);
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: s.videos.length,
+      itemBuilder: (_, i) => _VideoCard(s.videos[i]),
+    );
+  }
+}
+
+class _VideoCard extends StatelessWidget {
+  const _VideoCard(this.video);
+  final Video video;
+
+  Future<void> _open(BuildContext context) async {
+    bool opened;
+    try {
+      opened = await launchUrl(video.watchUrl, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && context.mounted) showScSnack(context, "Couldn't open YouTube. Please try again.");
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final thumb = video.thumbnailUrl;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(context),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (thumb != null)
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Image.network(
+                thumb,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const ColoredBox(color: ScColors.screen),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(video.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      ),
     );
   }
 }
