@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../app/router/routes.dart';
 import '../../../core/theme/sc_colors.dart';
+import '../domain/auth_repository.dart';
 import 'login_view_model.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -128,7 +129,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   onSubmitted: _signUp || s.isLoading ? null : (_) => _submitEmail(),
                   decoration: InputDecoration(
                     labelText: 'Password',
-                    helperText: _signUp ? 'At least 6 characters' : null,
+                    helperText: _signUp ? 'At least $minPasswordLength characters' : null,
                   ),
                 ),
                 if (_signUp) ...[

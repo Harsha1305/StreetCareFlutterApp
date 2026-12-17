@@ -73,7 +73,7 @@ class AuthRepositoryImpl implements AuthRepository {
           'Email or password is incorrect.',
         'email-already-in-use' => 'An account with this email already exists. Sign in instead.',
         'invalid-email' => 'Enter a valid email address.',
-        'weak-password' => 'Use a stronger password (at least 6 characters).',
+        'weak-password' => 'Use a stronger password (at least $minPasswordLength characters).',
         'user-disabled' => 'This account has been disabled. Contact StreetCare for help.',
         'too-many-requests' => 'Too many attempts. Please wait a few minutes and try again.',
         'network-request-failed' => 'No connection. Check your internet and try again.',

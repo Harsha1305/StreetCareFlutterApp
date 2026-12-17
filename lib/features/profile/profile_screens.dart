@@ -7,6 +7,7 @@ import '../../core/theme/sc_colors.dart';
 import '../../shared/widgets/sc_dialogs.dart';
 import '../../shared/widgets/sc_log_card.dart';
 import '../auth/domain/app_user.dart';
+import '../auth/domain/auth_repository.dart';
 import '../session/ui/session_view_model.dart';
 import 'profile_view_models.dart';
 
@@ -273,7 +274,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         children: vm.canChangePassword
             ? [
                 _field('Current password', _current),
-                _field('New password (at least 8 characters)', _next),
+                _field('New password (at least $minPasswordLength characters)', _next),
                 _field('Confirm new password', _confirm, last: true),
                 if (s.error != null)
                   Padding(

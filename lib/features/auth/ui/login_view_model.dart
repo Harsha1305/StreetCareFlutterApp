@@ -34,7 +34,9 @@ class LoginViewModel extends ViewModel<LoginUiState> {
   }) {
     if (name.trim().isEmpty) return _invalid('Enter your name.');
     if (!_emailRe.hasMatch(email.trim())) return _invalid('Enter a valid email address.');
-    if (password.length < 6) return _invalid('Password must be at least 6 characters.');
+    if (password.length < minPasswordLength) {
+      return _invalid('Password must be at least $minPasswordLength characters.');
+    }
     return _run(() => _auth.signUpWithEmail(name, email, password), organization: organization);
   }
 

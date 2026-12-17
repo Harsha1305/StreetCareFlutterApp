@@ -178,7 +178,7 @@ class ChangePasswordViewModel extends ViewModel<FormUiState> {
   /// The first problem with the input, or null if it can be sent.
   static String? validate({required String current, required String next, required String confirm}) {
     if (current.isEmpty) return 'Enter your current password.';
-    if (next.length < 8) return 'Use at least 8 characters.';
+    if (next.length < minPasswordLength) return 'Use at least $minPasswordLength characters.';
     if (next != confirm) return "Passwords don't match.";
     if (next == current) return 'Choose a new password that is different from the current one.';
     return null;

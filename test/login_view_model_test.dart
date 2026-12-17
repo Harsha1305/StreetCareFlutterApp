@@ -59,6 +59,12 @@ void main() {
     expect(auth.signIns, 1);
   });
 
+  test('sign-up needs a password of at least 8 characters', () async {
+    final vm = LoginViewModel(_Auth(), _Users());
+    expect(await vm.signUpWithEmail(name: 'Ana', email: 'a@b.co', password: '1234567'), isFalse);
+    expect(vm.state.error, contains('8 characters'));
+  });
+
   test('closing the Google picker shows no error', () async {
     final vm = LoginViewModel(_Auth(), _Users());
     expect(await vm.signInWithGoogle(), isFalse);

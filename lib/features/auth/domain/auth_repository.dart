@@ -1,6 +1,9 @@
 import '../../../core/result/result.dart';
 import 'app_user.dart';
 
+/// Minimum password length for new accounts and password changes.
+const minPasswordLength = 8;
+
 class SignInResult {
   const SignInResult({required this.user, required this.isNewUser});
   final AppUser user;
