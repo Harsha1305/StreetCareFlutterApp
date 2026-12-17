@@ -13,8 +13,12 @@ sealed class SubmitResult {
 }
 
 class Submitted extends SubmitResult {
-  const Submitted(this.logId);
+  const Submitted(this.logId, {this.queued = false});
   final String logId;
+
+  /// No connection: Firestore keeps the write on the phone (also across restarts)
+  /// and sends it when the connection returns.
+  final bool queued;
 }
 
 /// The draft was never changed (or no flow is open).
@@ -49,8 +53,6 @@ class LogConsentViewModel extends ViewModel<ConsentUiState> {
   }
 
   static const failureMessage = "Couldn't submit right now. Please try again.";
-  static const timeoutMessage =
-      'No connection. Check your internet and tap Submit again. Your log will not be sent twice.';
 
   final LogDraftRepository _drafts;
   final InteractionLogRepository _logs;
@@ -86,15 +88,24 @@ class LogConsentViewModel extends ViewModel<ConsentUiState> {
     final result = await _logs.submit(d.log, user.uid, ids: ids, role: user.role);
     switch (result) {
       case Success(:final value):
-        // The log is in Firestore. The draft holds personal data, so drop it; a
-        // storage error here must not turn a successful submit into a retry.
-        await _quietly(_drafts.clear);
-        state = const ConsentUiState();
-        return Submitted(value);
-      case Failure(:final failure):
+        return _finish(Submitted(value));
+      // A timeout means the batch is queued on the phone, not lost: Firestore
+      // sends it when the connection returns. Treat it as done, so the volunteer
+      // does not submit the same log again later.
+      case Failure(failure: AppFailure(kind: FailureKind.timeout)):
+        return _finish(Submitted(ids.logId, queued: true));
+      case Failure():
         await _quietly(_drafts.save); // keep the answers for a retry or a later session
-        return _fail(failure.kind == FailureKind.timeout ? timeoutMessage : failureMessage);
+        return _fail(failureMessage);
     }
+  }
+
+  /// The log is in Firestore or queued for it. The draft holds personal data, so
+  /// drop it; a storage error here must not turn a submit into a retry.
+  Future<SubmitResult> _finish(Submitted result) async {
+    await _quietly(_drafts.clear);
+    state = const ConsentUiState();
+    return result;
   }
 
   SubmitResult _fail(String message) {

@@ -57,14 +57,25 @@ const _user = AppUser(uid: 'u', displayName: 'U', email: 'u@x.com');
 const _draft = InteractionLogDraft(log: InteractionLog(), isPristine: false);
 
 void main() {
-  test('a retry after a timeout reuses the same log id', () async {
+  test('a timeout counts as queued: done, and the draft is cleared', () async {
+    final drafts = _Drafts(_draft);
+    final logs = _Logs()..results.add(const Failure(AppFailure(FailureKind.timeout)));
+    final vm = LogConsentViewModel(drafts, logs, () => _user);
+
+    final r = await vm.submit();
+    expect(r, isA<Submitted>().having((s) => s.queued, 'queued', isTrue).having((s) => s.logId, 'logId', 'log0'));
+    expect(drafts.current, isNull);
+    expect(vm.state.error, isNull);
+    vm.dispose();
+  });
+
+  test('a retry after a network failure reuses the same log id', () async {
     final logs = _Logs()
-      ..results.addAll([const Failure(AppFailure(FailureKind.timeout)), const Success('log0')]);
+      ..results.addAll([const Failure(AppFailure(FailureKind.network)), const Success('log0')]);
     final vm = LogConsentViewModel(_Drafts(_draft), logs, () => _user);
 
     expect(await vm.submit(), isA<SubmitFailed>());
-    expect(vm.state.error, LogConsentViewModel.timeoutMessage);
-    expect(await vm.submit(), isA<Submitted>());
+    expect(await vm.submit(), isA<Submitted>().having((s) => s.queued, 'queued', isFalse));
     expect(logs.usedLogIds, ['log0', 'log0']);
     vm.dispose();
   });
