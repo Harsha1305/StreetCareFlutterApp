@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../core/result/result.dart';
 import '../../../core/view_model.dart';
 import '../domain/community.dart';
@@ -12,7 +14,8 @@ class CommunityUiState {
     this.requests = const [],
     this.activity = const [],
     this.isLoading = false,
-    this.error,
+    this.eventsFailed = false,
+    this.requestsFailed = false,
   });
 
   final CommunityTab tab;
@@ -23,25 +26,20 @@ class CommunityUiState {
   final List<CommunityHelpRequest> requests;
   final List<ActivityItem> activity;
   final bool isLoading;
-  final String? error;
 
-  CommunityUiState copyWith({
-    CommunityTab? tab,
-    CommunityStats? stats,
-    List<OutreachEvent>? events,
-    List<CommunityHelpRequest>? requests,
-    List<ActivityItem>? activity,
-    bool? isLoading,
-    String? error,
-  }) =>
-      CommunityUiState(
+  /// The last load of that list failed (each tab shows only its own error).
+  final bool eventsFailed;
+  final bool requestsFailed;
+
+  CommunityUiState copyWith({CommunityTab? tab, bool? isLoading}) => CommunityUiState(
         tab: tab ?? this.tab,
-        stats: stats ?? this.stats,
-        events: events ?? this.events,
-        requests: requests ?? this.requests,
-        activity: activity ?? this.activity,
+        stats: stats,
+        events: events,
+        requests: requests,
+        activity: activity,
         isLoading: isLoading ?? this.isLoading,
-        error: error,
+        eventsFailed: eventsFailed,
+        requestsFailed: requestsFailed,
       );
 }
 
@@ -54,29 +52,33 @@ class CommunityViewModel extends ViewModel<CommunityUiState> {
   final HelpRequestRepository _requests;
   final CommunityStatsRepository _stats;
 
-  void selectTab(CommunityTab tab) => state = state.copyWith(tab: tab, error: state.error);
+  /// Bumped by every [load]; a response from an older load is dropped.
+  int _generation = 0;
+
+  void selectTab(CommunityTab tab) => state = state.copyWith(tab: tab);
 
   Future<void> load() async {
+    final gen = ++_generation;
     state = state.copyWith(isLoading: true);
-    final results = await Future.wait([
-      _events.upcoming(),
-      _requests.recent(),
-      _stats.global(),
-      _stats.recentActivity(),
-    ]);
-    final events = results[0] as Result<List<OutreachEvent>>;
-    final requests = results[1] as Result<List<CommunityHelpRequest>>;
-    final stats = results[2] as Result<CommunityStats?>;
-    final activity = results[3] as Result<List<ActivityItem>>;
+    final (events, requests, stats, activity) =
+        await (_events.upcoming(), _requests.recent(), _stats.global(), _stats.recentActivity()).wait;
+    if (gen != _generation) return;
 
     state = CommunityUiState(
       tab: state.tab,
-      events: events is Success<List<OutreachEvent>> ? events.value : state.events,
-      requests: requests is Success<List<CommunityHelpRequest>> ? requests.value : state.requests,
+      // A failed list keeps what it showed before.
+      events: _valueOr(events, state.events),
+      requests: _valueOr(requests, state.requests),
       // «proposed» sources: missing or denied simply hides the section.
-      stats: stats is Success<CommunityStats?> ? stats.value : null,
-      activity: activity is Success<List<ActivityItem>> ? activity.value : const [],
-      error: events is Failure || requests is Failure ? "Couldn't load everything. Pull to retry." : null,
+      stats: _valueOr(stats, null),
+      activity: _valueOr(activity, const []),
+      eventsFailed: events is Failure,
+      requestsFailed: requests is Failure,
     );
   }
+
+  static T _valueOr<T>(Result<T> r, T fallback) => switch (r) {
+        Success(:final value) => value,
+        Failure() => fallback,
+      };
 }

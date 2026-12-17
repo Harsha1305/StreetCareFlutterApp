@@ -5,14 +5,14 @@ import '../../../core/firestore_parsing.dart';
 import '../../../core/result/result.dart';
 import '../domain/community.dart';
 
-typedef _Docs = List<QueryDocumentSnapshot<Map<String, dynamic>>>;
+typedef FirestoreDocs = List<QueryDocumentSnapshot<Map<String, dynamic>>>;
 
 /// All Community reads. Queries match Queries.kt in the Kotlin app.
 class FirestoreCommunityDS {
   FirestoreCommunityDS(this._db);
   final FirebaseFirestore _db;
 
-  Future<_Docs> upcomingEvents(int limit) async => (await _db
+  Future<FirestoreDocs> upcomingEvents(int limit) async => (await _db
           .collection(AppConfig.outreachCollection)
           .where('status', isEqualTo: 'approved')
           .where('eventDate', isGreaterThanOrEqualTo: Timestamp.now())
@@ -21,7 +21,7 @@ class FirestoreCommunityDS {
           .get())
       .docs;
 
-  Future<_Docs> recentHelpRequests(int limit) async => (await _db
+  Future<FirestoreDocs> recentHelpRequests(int limit) async => (await _db
           .collection(AppConfig.helpRequests)
           .orderBy('createdAt', descending: true)
           .limit(limit)
@@ -30,7 +30,7 @@ class FirestoreCommunityDS {
 
   Future<Map<String, dynamic>?> stats() async => (await _db.doc(AppConfig.communityStatsDoc).get()).data();
 
-  Future<_Docs> activity(int limit) async =>
+  Future<FirestoreDocs> activity(int limit) async =>
       (await _db.collection(AppConfig.activity).orderBy('at', descending: true).limit(limit).get()).docs;
 }
 
@@ -55,28 +55,27 @@ class EventRepositoryImpl implements EventRepository {
   final FirestoreCommunityDS _ds;
 
   @override
-  Future<Result<List<OutreachEvent>>> upcoming({int limit = 20}) => _guard(() async {
-        final docs = await _ds.upcomingEvents(limit);
-        return [
-          for (final doc in docs)
-            if (!asBool(doc.data()['isFlagged']))
-              () {
-                final d = doc.data();
-                final loc = _location(d);
-                return OutreachEvent(
-                  id: doc.id,
-                  title: asString(d['title']),
-                  start: asDate(firstOf(d, const ['eventStartTime', 'eventDate'])),
-                  end: asDate(d['eventEndTime']),
-                  city: asString(loc['city']),
-                  state: asString(loc['state']),
-                  helpType: asString(d['helpType']),
-                  totalSlots: asInt(d['totalSlots']),
-                  participantCount: d['participants'] is List ? (d['participants'] as List).length : 0,
-                );
-              }(),
-        ];
-      });
+  Future<Result<List<OutreachEvent>>> upcoming({int limit = 20}) => _guard(() async => [
+        for (final doc in await _ds.upcomingEvents(limit))
+          if (!asBool(doc.data()['isFlagged'])) _event(doc.id, doc.data()),
+      ]);
+
+  /// outreachEvents document (fields as written by AddEventFragment.kt).
+  static OutreachEvent _event(String id, Map<String, dynamic> d) {
+    final loc = _location(d);
+    final participants = d['participants'];
+    return OutreachEvent(
+      id: id,
+      title: asString(d['title']),
+      start: asDate(firstOf(d, const ['eventStartTime', 'eventDate'])),
+      end: asDate(d['eventEndTime']),
+      city: asString(loc['city']),
+      state: asString(loc['state']),
+      helpType: asString(d['helpType']),
+      totalSlots: asInt(d['totalSlots']),
+      participantCount: participants is List ? participants.length : 0,
+    );
+  }
 }
 
 class HelpRequestRepositoryImpl implements HelpRequestRepository {
@@ -84,26 +83,24 @@ class HelpRequestRepositoryImpl implements HelpRequestRepository {
   final FirestoreCommunityDS _ds;
 
   @override
-  Future<Result<List<CommunityHelpRequest>>> recent({int limit = 20}) => _guard(() async {
-        final docs = await _ds.recentHelpRequests(limit);
-        return [
-          for (final doc in docs)
-            () {
-              final d = doc.data();
-              final loc = _location(d);
-              return CommunityHelpRequest(
-                id: doc.id,
-                title: asString(d['title']),
-                description: asString(d['description']),
-                city: asString(loc['city']),
-                state: asString(firstOf(loc, const ['stateAbbv', 'state'])),
-                skills: asStringList(d['skills']),
-                status: asString(d['status']),
-                createdAt: asDate(d['createdAt']),
-              );
-            }(),
-        ];
-      });
+  Future<Result<List<CommunityHelpRequest>>> recent({int limit = 20}) => _guard(() async => [
+        for (final doc in await _ds.recentHelpRequests(limit)) _request(doc.id, doc.data()),
+      ]);
+
+  /// helpRequests document (AddHelpRequestFragment.kt).
+  static CommunityHelpRequest _request(String id, Map<String, dynamic> d) {
+    final loc = _location(d);
+    return CommunityHelpRequest(
+      id: id,
+      title: asString(d['title']),
+      description: asString(d['description']),
+      city: asString(loc['city']),
+      state: asString(firstOf(loc, const ['stateAbbv', 'state'])),
+      skills: asStringList(d['skills']),
+      status: asString(d['status']),
+      createdAt: asDate(d['createdAt']),
+    );
+  }
 }
 
 class CommunityStatsRepositoryImpl implements CommunityStatsRepository {
