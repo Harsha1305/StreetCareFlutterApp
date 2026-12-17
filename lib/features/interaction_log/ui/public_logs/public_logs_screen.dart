@@ -6,6 +6,7 @@ import '../../../../app/router/routes.dart';
 import '../../../../core/theme/sc_colors.dart';
 import '../../../../shared/widgets/sc_dialogs.dart';
 import '../../../../shared/widgets/sc_log_card.dart';
+import '../../../session/ui/session_view_model.dart';
 import '../../domain/public_log_card.dart';
 import 'public_logs_view_model.dart';
 
@@ -19,6 +20,7 @@ class PublicLogsScreen extends StatefulWidget {
 
 class _PublicLogsScreenState extends State<PublicLogsScreen> {
   final _scroll = ScrollController();
+  final _search = TextEditingController(); // keeps the text when the field scrolls out of view
 
   @override
   void initState() {
@@ -32,6 +34,7 @@ class _PublicLogsScreenState extends State<PublicLogsScreen> {
   @override
   void dispose() {
     _scroll.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -68,14 +71,15 @@ class _PublicLogsScreenState extends State<PublicLogsScreen> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<PublicLogsViewModel>();
+    // Watched so the buttons update when the user signs in or out on another tab.
+    final signedIn = context.select<SessionViewModel, bool>((s) => s.isSignedIn);
     final s = vm.state;
     final cards = s.visible;
     return Scaffold(
       appBar: AppBar(
         title: Text('Interaction Logs (${s.items.length})'),
         actions: [
-          if (vm.isSignedIn)
-            TextButton(onPressed: () => context.go(Routes.myLogs), child: const Text('View My Logs')),
+          if (signedIn) TextButton(onPressed: () => context.go(Routes.myLogs), child: const Text('View My Logs')),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -85,37 +89,61 @@ class _PublicLogsScreenState extends State<PublicLogsScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: vm.load,
-        child: ListView(
+        child: CustomScrollView(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-          children: [
-            TextField(
-              onChanged: vm.setQuery,
-              decoration: const InputDecoration(
-                hintText: 'Search by name, city or support',
-                prefixIcon: Icon(Icons.search),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              sliver: SliverList.list(children: [
+                TextField(
+                  controller: _search,
+                  onChanged: vm.setQuery,
+                  decoration: const InputDecoration(
+                    hintText: 'Search by name, city or support',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const ScRoleLegend(),
+                if (s.isLoading && s.items.isEmpty)
+                  const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator())),
+                if (s.error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Text(s.error!, textAlign: TextAlign.center, style: const TextStyle(color: ScColors.error)),
+                  ),
+                if (!s.isLoading && s.error == null && cards.isEmpty)
+                  ScEmptyState(message: s.query.isEmpty ? 'No public logs yet.' : 'No logs match "${s.query}".'),
+              ]),
+            ),
+            // Built lazily: only the cards on screen are laid out.
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.builder(
+                itemCount: cards.length,
+                itemBuilder: (_, i) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: ScLogCard(card: cards[i], onFlag: signedIn ? () => _flag(vm, cards[i]) : null),
+                ),
               ),
             ),
-            const SizedBox(height: 12),
-            const ScRoleLegend(),
-            const SizedBox(height: 12),
-            if (s.isLoading && s.items.isEmpty)
-              const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator())),
-            if (s.error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Text(s.error!, textAlign: TextAlign.center, style: const TextStyle(color: ScColors.error)),
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 96),
+              sliver: SliverToBoxAdapter(
+                child: s.isLoadingMore
+                    ? const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+                    : s.loadMoreFailed
+                        ? Center(
+                            child: TextButton.icon(
+                              onPressed: () => vm.loadMore(retry: true),
+                              icon: const Icon(Icons.refresh),
+                              label: const Text("Couldn't load more. Retry"),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
               ),
-            if (!s.isLoading && s.error == null && cards.isEmpty)
-              ScEmptyState(message: s.query.isEmpty ? 'No public logs yet.' : 'No logs match "${s.query}".'),
-            for (final c in cards)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: ScLogCard(card: c, onFlag: vm.isSignedIn ? () => _flag(vm, c) : null),
-              ),
-            if (s.isLoadingMore)
-              const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
+            ),
           ],
         ),
       ),

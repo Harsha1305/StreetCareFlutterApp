@@ -39,6 +39,10 @@ class PublicLogCard {
 
   String get place => [city, state].where((s) => s.isNotEmpty).join(', ');
 
+  /// Sort order for every log list: newest first, undated logs last.
+  static int newestFirst(PublicLogCard a, PublicLogCard b) =>
+      (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0));
+
   PublicLogCard withAuthor(PublicProfile? p) => p == null
       ? this
       : PublicLogCard(

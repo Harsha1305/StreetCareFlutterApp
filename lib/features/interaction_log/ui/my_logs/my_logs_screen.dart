@@ -25,26 +25,36 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
   Widget build(BuildContext context) {
     final vm = context.watch<MyLogsViewModel>();
     final s = vm.state;
+
+    // Shown above the cards: a spinner, the error, or the empty message.
+    Widget? message;
+    if (s.isLoading && s.items.isEmpty) {
+      message = const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()));
+    } else if (s.error != null) {
+      message = Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(s.error!, style: const TextStyle(color: ScColors.error)),
+      );
+    } else if (!s.isLoading && s.items.isEmpty) {
+      message = const ScEmptyState(message: "You haven't logged an interaction yet.");
+    }
+    final offset = message == null ? 0 : 1;
+
     return Scaffold(
       appBar: AppBar(title: Text('My Interaction Logs (${s.items.length})')),
       body: RefreshIndicator(
         onRefresh: vm.load,
-        child: ListView(
+        // Built lazily: only the cards on screen are laid out.
+        child: ListView.builder(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
-          children: [
-            if (s.isLoading && s.items.isEmpty)
-              const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator())),
-            if (s.error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(s.error!, style: const TextStyle(color: ScColors.error)),
-              ),
-            if (!s.isLoading && s.error == null && s.items.isEmpty)
-              const ScEmptyState(message: "You haven't logged an interaction yet."),
-            for (final c in s.items)
-              Padding(padding: const EdgeInsets.only(bottom: 12), child: ScLogCard(card: c, showStatus: true)),
-          ],
+          itemCount: offset + s.items.length,
+          itemBuilder: (_, i) => i < offset
+              ? message!
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: ScLogCard(card: s.items[i - offset], showStatus: true),
+                ),
         ),
       ),
     );
