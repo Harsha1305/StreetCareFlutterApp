@@ -6,7 +6,10 @@ import '../../../../core/theme/sc_colors.dart';
 
 /// `/log/submitted`: shown after a successful submit. The draft is already cleared.
 class LogSubmittedScreen extends StatelessWidget {
-  const LogSubmittedScreen({super.key});
+  const LogSubmittedScreen({super.key, this.queued = false});
+
+  /// Submitted offline: the log waits on the phone until the connection returns.
+  final bool queued;
 
   @override
   Widget build(BuildContext context) {
@@ -25,15 +28,19 @@ class LogSubmittedScreen extends StatelessWidget {
                 const Spacer(),
                 const Icon(Icons.check_circle, color: ScColors.yellow, size: 88),
                 const SizedBox(height: 20),
-                Text('Completed!',
+                Text(queued ? 'Saved!' : 'Completed!',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 12),
-                const Text(
-                  'Thank you for helping. Public logs are reviewed before they appear, '
-                  'which can take up to four business days.',
+                Text(
+                  queued
+                      ? "Thank you for helping. You're offline, so your log is saved on this phone "
+                          "and will be sent automatically when you're back online. "
+                          "You don't need to submit it again."
+                      : 'Thank you for helping. Public logs are reviewed before they appear, '
+                          'which can take up to four business days.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: ScColors.textSecondary),
+                  style: const TextStyle(color: ScColors.textSecondary),
                 ),
                 const Spacer(),
                 FilledButton(

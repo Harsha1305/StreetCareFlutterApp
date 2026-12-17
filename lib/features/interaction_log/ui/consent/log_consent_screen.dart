@@ -16,12 +16,12 @@ class LogConsentScreen extends StatelessWidget {
     final r = await vm.submit();
     if (!context.mounted) return;
     switch (r) {
-      case Submitted():
-        context.go(Routes.logSubmitted);
+      case Submitted(:final queued):
+        context.go(queued ? Routes.logSubmittedQueued : Routes.logSubmitted);
       case NothingToSubmit():
         showScSnack(context, 'Nothing to submit yet. Answer at least one question first.');
-      case SubmitFailed(:final message):
-        showScSnack(context, message);
+      case SubmitFailed() || SubmitIgnored():
+        break; // a failure is shown under the switch
     }
   }
 

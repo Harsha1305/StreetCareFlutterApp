@@ -197,7 +197,7 @@ class AppRouter {
         GoRoute(
           parentNavigatorKey: _rootKey,
           path: Routes.logSubmitted,
-          builder: (_, __) => const LogSubmittedScreen(),
+          builder: (_, state) => LogSubmittedScreen(queued: state.uri.queryParameters['queued'] == '1'),
         ),
         GoRoute(
           parentNavigatorKey: _rootKey,

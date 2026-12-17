@@ -33,8 +33,14 @@ class PeopleListScreen extends StatelessWidget {
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text('${people.length} of ${vm.peopleHelped} added',
-                style: const TextStyle(color: ScColors.textSecondary)),
+            vm.tooMany
+                ? Text(
+                    '${people.length} people added, but question 5 says you helped ${vm.peopleHelped}. '
+                    'Remove someone below, or go back and change question 5.',
+                    style: const TextStyle(color: ScColors.error),
+                  )
+                : Text('${people.length} of ${vm.peopleHelped} added',
+                    style: const TextStyle(color: ScColors.textSecondary)),
             const SizedBox(height: 12),
             if (people.isEmpty) const ScEmptyState(message: 'No one added yet.', icon: Icons.person_outline),
             for (var i = 0; i < people.length; i++)
@@ -75,7 +81,10 @@ class PeopleListScreen extends StatelessWidget {
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-            child: FilledButton(onPressed: () => handleLogNav(context, vm.next()), child: const Text('Next')),
+            child: FilledButton(
+              onPressed: vm.tooMany ? null : () => handleLogNav(context, vm.next()),
+              child: const Text('Next'),
+            ),
           ),
         ),
       ),

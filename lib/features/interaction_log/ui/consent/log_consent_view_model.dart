@@ -13,8 +13,12 @@ sealed class SubmitResult {
 }
 
 class Submitted extends SubmitResult {
-  const Submitted(this.logId);
+  const Submitted(this.logId, {this.queued = false});
   final String logId;
+
+  /// No connection: Firestore keeps the write on the phone (also across restarts)
+  /// and sends it when the connection returns.
+  final bool queued;
 }
 
 /// The draft was never changed (or no flow is open).
@@ -22,9 +26,14 @@ class NothingToSubmit extends SubmitResult {
   const NothingToSubmit();
 }
 
+/// Failed; the message is in [ConsentUiState.error].
 class SubmitFailed extends SubmitResult {
-  const SubmitFailed(this.message);
-  final String message;
+  const SubmitFailed();
+}
+
+/// A submit is already running (for example a fast double tap): nothing to show.
+class SubmitIgnored extends SubmitResult {
+  const SubmitIgnored();
 }
 
 class ConsentUiState {
@@ -50,17 +59,16 @@ class LogConsentViewModel extends ViewModel<ConsentUiState> {
   final AppUser? Function() _currentUser;
   late final StreamSubscription<InteractionLogDraft?> _sub;
 
-  InteractionLogDraft? get draft => _drafts.current;
+  /// Ids of this submission, kept for retries (see [SubmissionIds]).
+  SubmissionIds? _ids;
 
-  /// True once submitted: the draft is gone on purpose, so the screen must not bounce back to the form.
-  bool get isDone => _done;
-  bool _done = false;
+  InteractionLogDraft? get draft => _drafts.current;
 
   bool get isPublic => draft?.log.isPublic ?? false;
 
   void toggleConsent(bool value) {
     final d = draft;
-    if (d == null) return;
+    if (d == null || state.isSubmitting) return;
     _drafts.put(d.copyWith(log: d.log.copyWith(isPublic: value), isPristine: false));
   }
 
@@ -69,27 +77,47 @@ class LogConsentViewModel extends ViewModel<ConsentUiState> {
       draft?.log.wantsPerPersonDetails == true ? const OpenPeopleList() : const ShowStep(LogStep.perPersonDetails);
 
   Future<SubmitResult> submit() async {
-    if (state.isSubmitting) return const SubmitFailed('Already submitting.');
+    if (state.isSubmitting) return const SubmitIgnored();
     final d = draft;
     final user = _currentUser();
     if (d == null || d.isPristine) return const NothingToSubmit();
-    if (user == null) {
-      state = const ConsentUiState(error: 'Please sign in again to submit.');
-      return const SubmitFailed('Please sign in again to submit.');
-    }
+    if (user == null) return _fail('Please sign in again to submit.');
 
     state = const ConsentUiState(isSubmitting: true);
-    final result = await _logs.submit(d.log, user.uid, role: user.role);
+    final ids = _ids ??= _logs.newIds();
+    final result = await _logs.submit(d.log, user.uid, ids: ids, role: user.role);
     switch (result) {
       case Success(:final value):
-        _done = true;
-        await _drafts.clear(); // the draft holds personal data; drop it once it is in Firestore
-        state = const ConsentUiState();
-        return Submitted(value);
+        return _finish(Submitted(value));
+      // A timeout means the batch is queued on the phone, not lost: Firestore
+      // sends it when the connection returns. Treat it as done, so the volunteer
+      // does not submit the same log again later.
+      case Failure(failure: AppFailure(kind: FailureKind.timeout)):
+        return _finish(Submitted(ids.logId, queued: true));
       case Failure():
-        await _drafts.save(); // keep the answers for a retry or a later session
-        state = const ConsentUiState(error: failureMessage);
-        return const SubmitFailed(failureMessage);
+        await _quietly(_drafts.save); // keep the answers for a retry or a later session
+        return _fail(failureMessage);
+    }
+  }
+
+  /// The log is in Firestore or queued for it. The draft holds personal data, so
+  /// drop it; a storage error here must not turn a submit into a retry.
+  Future<SubmitResult> _finish(Submitted result) async {
+    await _quietly(_drafts.clear);
+    state = const ConsentUiState();
+    return result;
+  }
+
+  SubmitResult _fail(String message) {
+    state = ConsentUiState(error: message);
+    return const SubmitFailed();
+  }
+
+  static Future<void> _quietly(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (_) {
+      // Secure storage unavailable: nothing more to do here.
     }
   }
 

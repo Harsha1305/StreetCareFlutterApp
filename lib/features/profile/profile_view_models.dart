@@ -6,10 +6,13 @@ import '../interaction_log/domain/public_log_card.dart';
 import '../session/ui/session_view_model.dart';
 
 class ProfileUiState {
-  const ProfileUiState({this.impact, this.isBusy = false, this.message});
+  const ProfileUiState({this.impact, this.impactFailed = false, this.isBusy = false, this.message});
 
   /// Your Impact: live sums over the user's own logs (all 4 collections).
   final ImpactStats? impact;
+
+  /// The last impact load failed; the tiles show "–" and a hint to pull down.
+  final bool impactFailed;
   final bool isBusy;
   final String? message;
 }
@@ -17,7 +20,10 @@ class ProfileUiState {
 /// `/profile`: impact, links to My Logs / Edit Profile / Password / Badges, Sign Out, Delete Account.
 class ProfileViewModel extends ViewModel<ProfileUiState> {
   ProfileViewModel(this._session, this._users, this._myLogs, this._auth, this._drafts)
-      : super(const ProfileUiState());
+      : super(const ProfileUiState()) {
+    _session.addListener(_onSessionChanged);
+    _onSessionChanged();
+  }
 
   final SessionViewModel _session;
   final UserRepository _users;
@@ -25,92 +31,156 @@ class ProfileViewModel extends ViewModel<ProfileUiState> {
   final AuthRepository _auth;
   final LogDraftRepository _drafts;
 
-  Future<void> loadImpact() async {
-    final u = _session.user;
-    if (u == null) return;
-    final r = await _myLogs.impact(u.uid);
-    if (r case Success(:final value)) state = ProfileUiState(impact: value);
+  /// The account the shown impact belongs to.
+  String? _uid;
+
+  /// Bumped by every [loadImpact]; a response from an older load is dropped.
+  int _generation = 0;
+
+  /// Sign-in, sign-out or account switch: forget the previous account's
+  /// numbers right away, then load the new ones.
+  void _onSessionChanged() {
+    final uid = _session.user?.uid;
+    if (uid == _uid) return;
+    _uid = uid;
+    _generation++;
+    state = const ProfileUiState();
+    if (uid != null) loadImpact();
   }
 
-  Future<void> signOut() => _session.signOut();
+  Future<void> loadImpact() async {
+    final uid = _uid;
+    if (uid == null) return;
+    final gen = ++_generation;
+    final r = await _myLogs.impact(uid);
+    if (gen != _generation) return;
+    state = switch (r) {
+      Success(:final value) => ProfileUiState(impact: value, isBusy: state.isBusy),
+      Failure() => ProfileUiState(impact: state.impact, impactFailed: true, isBusy: state.isBusy),
+    };
+  }
 
-  /// Deletes the local draft and users/{uid} while still signed in (owner-only rules need
-  /// the uid), then the Auth account. If Auth asks for a recent sign-in, the profile
-  /// document is recreated by `createIfMissing` on the next sign-in.
+  void _setBusy(bool busy) =>
+      state = ProfileUiState(impact: state.impact, impactFailed: state.impactFailed, isBusy: busy);
+
+  /// Returns an error message, or null on success.
+  Future<String?> signOut() async {
+    if (state.isBusy) return null;
+    _setBusy(true);
+    try {
+      await _session.signOut();
+      return null;
+    } catch (_) {
+      _setBusy(false);
+      return "Couldn't sign out. Please try again.";
+    }
+  }
+
+  /// Deletes users/{uid} and the local draft while still signed in (owner-only
+  /// rules need the uid), then the Auth account.
+  ///
+  /// Firebase refuses to delete an account without a recent sign-in. That is
+  /// checked first, so nothing is deleted unless the whole delete can finish.
   /// Returns an error message, or null on success.
   Future<String?> deleteAccount() async {
     final u = _session.user;
-    if (u == null) return null;
-    state = ProfileUiState(impact: state.impact, isBusy: true);
-    await _drafts.clear();
+    if (u == null || state.isBusy) return null;
+    if (!_auth.signedInRecently) {
+      return 'For your security, sign out and sign in again, then delete your account.';
+    }
+    _setBusy(true);
     try {
       await _users.deleteUserData(u.uid);
+      await _drafts.clear();
     } catch (_) {
-      state = ProfileUiState(impact: state.impact);
+      _setBusy(false);
       return "Couldn't delete your account. Please try again.";
     }
     final r = await _auth.deleteAccount();
     if (r case Failure(:final failure)) {
-      state = ProfileUiState(impact: state.impact);
+      _setBusy(false);
       return failure.message ?? "Couldn't delete your account.";
     }
-    state = const ProfileUiState();
-    return null;
+    return null; // the session change resets the state
+  }
+
+  @override
+  void dispose() {
+    _session.removeListener(_onSessionChanged);
+    super.dispose();
   }
 }
 
+/// State of the small Edit Profile and Change Password forms.
+class FormUiState {
+  const FormUiState({this.isBusy = false, this.error});
+  final bool isBusy;
+  final String? error;
+}
+
 /// `/profile/edit`: username only (the public name on logs).
-class EditProfileViewModel extends ViewModel<ProfileUiState> {
-  EditProfileViewModel(this._session, this._users) : super(const ProfileUiState());
+class EditProfileViewModel extends ViewModel<FormUiState> {
+  EditProfileViewModel(this._session, this._users) : super(const FormUiState());
   final SessionViewModel _session;
   final UserRepository _users;
 
+  static const maxNameLength = 40;
+
   String get currentName => _session.user?.displayName ?? '';
 
-  Future<bool> save(String username) async {
+  /// Returns true when the name is saved (or unchanged).
+  Future<bool> save(String input) async {
     final u = _session.user;
-    if (u == null) return false;
-    if (username.trim().length < 2) {
-      state = const ProfileUiState(message: 'Name must be at least 2 characters.');
+    if (u == null || state.isBusy) return false;
+    final name = input.trim();
+    if (name.length < 2) {
+      state = const FormUiState(error: 'Name must be at least 2 characters.');
       return false;
     }
-    state = const ProfileUiState(isBusy: true);
-    final r = await _users.updateUsername(u.uid, username);
+    if (name == u.displayName) return true; // nothing to write
+    state = const FormUiState(isBusy: true);
+    final r = await _users.updateUsername(u.uid, name);
     if (r is Failure) {
-      state = const ProfileUiState(message: "Couldn't save. Please try again.");
+      state = const FormUiState(error: "Couldn't save. Please try again.");
       return false;
     }
     await _session.refreshProfile();
-    state = const ProfileUiState();
+    state = const FormUiState();
     return true;
   }
 }
 
 /// `/profile/password`: email/password accounts only.
-class ChangePasswordViewModel extends ViewModel<ProfileUiState> {
-  ChangePasswordViewModel(this._auth) : super(const ProfileUiState());
+class ChangePasswordViewModel extends ViewModel<FormUiState> {
+  ChangePasswordViewModel(this._auth) : super(const FormUiState());
   final AuthRepository _auth;
 
+  /// Google-only accounts have no password to change; the screen says so instead of showing the form.
+  bool get canChangePassword => _auth.usesPassword;
+
+  /// Returns true when the password was changed.
   Future<bool> submit({required String current, required String next, required String confirm}) async {
-    if (next.length < 8) {
-      state = const ProfileUiState(message: 'Use at least 8 characters.');
+    if (state.isBusy) return false;
+    final error = validate(current: current, next: next, confirm: confirm);
+    if (error != null) {
+      state = FormUiState(error: error);
       return false;
     }
-    if (next != confirm) {
-      state = const ProfileUiState(message: "Passwords don't match.");
-      return false;
-    }
-    state = const ProfileUiState(isBusy: true);
+    state = const FormUiState(isBusy: true);
     final r = await _auth.changePassword(current, next);
-    return switch (r) {
-      Success() => () {
-          state = const ProfileUiState(message: 'Password changed.');
-          return true;
-        }(),
-      Failure(:final failure) => () {
-          state = ProfileUiState(message: failure.message ?? "Couldn't change the password.");
-          return false;
-        }(),
+    state = switch (r) {
+      Success() => const FormUiState(),
+      Failure(:final failure) => FormUiState(error: failure.message ?? "Couldn't change the password."),
     };
+    return r is Success;
+  }
+
+  /// The first problem with the input, or null if it can be sent.
+  static String? validate({required String current, required String next, required String confirm}) {
+    if (current.isEmpty) return 'Enter your current password.';
+    if (next.length < minPasswordLength) return 'Use at least $minPasswordLength characters.';
+    if (next != confirm) return "Passwords don't match.";
+    if (next == current) return 'Choose a new password that is different from the current one.';
+    return null;
   }
 }

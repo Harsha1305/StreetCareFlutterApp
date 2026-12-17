@@ -18,15 +18,23 @@ class MyLogsViewModel extends ViewModel<MyLogsUiState> {
   final MyLogRepository _repo;
   final AppUser? Function() _currentUser;
 
-  /// The signed-in user's profile, applied to every card (name and role badge).
-  AppUser? get user => _currentUser();
+  /// Bumped by every [load]; a response from an older load is dropped.
+  int _generation = 0;
 
   Future<void> load() async {
     final u = _currentUser();
-    if (u == null) return;
+    if (u == null) return; // the router sends signed-out users to Login
+    final gen = ++_generation;
     state = MyLogsUiState(items: state.items, isLoading: true);
     final r = await _repo.myLogs(u.uid);
-    final me = PublicProfile(name: u.displayName, role: u.role, photoUrl: u.photoUrl);
+    if (gen != _generation) return;
+
+    // Every card is the user's own: show their name and role badge on it.
+    final me = PublicProfile(
+      name: u.displayName.isEmpty ? 'StreetCare volunteer' : u.displayName,
+      role: u.role,
+      photoUrl: u.photoUrl,
+    );
     state = switch (r) {
       Success(:final value) => MyLogsUiState(items: [for (final c in value) c.withAuthor(me)]),
       Failure() => MyLogsUiState(items: state.items, error: "Couldn't load your logs. Pull to retry."),

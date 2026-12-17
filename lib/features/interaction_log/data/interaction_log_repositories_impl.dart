@@ -22,11 +22,19 @@ class InteractionLogRepositoryImpl implements InteractionLogRepository {
   final FirestoreInteractionLogDS _ds;
 
   @override
-  Future<Result<String>> submit(InteractionLog log, String uid, {UserRole role = UserRole.accountHolder}) async {
+  SubmissionIds newIds() => SubmissionIds(_ds.newLogId(), _ds.newHelpRequestId);
+
+  @override
+  Future<Result<String>> submit(
+    InteractionLog log,
+    String uid, {
+    required SubmissionIds ids,
+    UserRole role = UserRole.accountHolder,
+  }) async {
     final status = AppConfig.autoApproveLeaderLogs && role.canAutoApprove ? 'approved' : 'pending';
     final people = log.wantsPerPersonDetails == true ? log.people : const <PersonInteraction>[];
-    final logId = _ds.newLogId();
-    final hrIds = [for (final _ in people) _ds.newHelpRequestId()];
+    final logId = ids.logId;
+    final hrIds = ids.helpRequestIds(people.length);
     try {
       await _ds.commit(
         logId: logId,
@@ -147,7 +155,7 @@ class PublicLogRepositoryImpl implements PublicLogRepository {
       if (cursor == null) cards.addAll(await _legacy());
       cards
         ..removeWhere((c) => c.isFlagged || !c.isPublic)
-        ..sort((a, b) => (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0)));
+        ..sort(PublicLogCard.newestFirst);
       final profiles = await _users.publicProfiles(cards.map((c) => c.authorId));
       return Success(PagedResult(
         cards.map((c) => c.withAuthor(profiles[c.authorId])).toList(),
@@ -156,6 +164,9 @@ class PublicLogRepositoryImpl implements PublicLogRepository {
       ));
     } on FirebaseException catch (e) {
       return Failure(AppFailure(FailureKind.network, e.message));
+    } catch (e) {
+      // e.g. a malformed document: return a failure instead of leaving the screen loading forever.
+      return Failure(AppFailure(FailureKind.unknown, e.toString()));
     }
   }
 
@@ -183,6 +194,8 @@ class PublicLogRepositoryImpl implements PublicLogRepository {
       return const Success(null);
     } on FirebaseException catch (e) {
       return Failure(AppFailure(FailureKind.permission, e.message));
+    } catch (e) {
+      return Failure(AppFailure(FailureKind.unknown, e.toString()));
     }
   }
 }
@@ -195,20 +208,31 @@ class MyLogRepositoryImpl implements MyLogRepository {
   Future<Result<List<PublicLogCard>>> myLogs(String uid) async {
     try {
       final r = await Future.wait([
-        _ds.byOwner(AppConfig.interactionLogCollection, 'userId', uid),
-        _ds.byOwner(AppConfig.visitLogWebProd, 'uid', uid),
-        _ds.byOwner(AppConfig.visitLogBookNew, 'uid', uid),
-        _ds.byOwner(AppConfig.visitLogBook, 'uid', uid),
+        _ds.byOwner(AppConfig.interactionLogCollection, 'userId', uid).then((d) => d.map(LogCardDto.fromInteractionLog)),
+        _legacy(AppConfig.visitLogWebProd, uid, LogCardDto.fromWebProd),
+        _legacy(AppConfig.visitLogBookNew, uid, LogCardDto.fromBookNew),
+        _legacy(AppConfig.visitLogBook, uid, LogCardDto.fromBookOld),
       ]);
-      final cards = <PublicLogCard>[
-        ...r[0].map(LogCardDto.fromInteractionLog),
-        ...r[1].map(LogCardDto.fromWebProd),
-        ...r[2].map(LogCardDto.fromBookNew),
-        ...r[3].map(LogCardDto.fromBookOld),
-      ]..sort((a, b) => (b.date ?? DateTime(0)).compareTo(a.date ?? DateTime(0)));
-      return Success(cards);
+      return Success(r.expand((cards) => cards).toList()..sort(PublicLogCard.newestFirst));
     } on FirebaseException catch (e) {
       return Failure(AppFailure(FailureKind.network, e.message));
+    } catch (e) {
+      return Failure(AppFailure(FailureKind.unknown, e.toString()));
+    }
+  }
+
+  /// Legacy collections are optional, as on the public list: one that fails
+  /// (rules, a malformed document) is skipped instead of hiding every log.
+  Future<Iterable<PublicLogCard>> _legacy(
+    String collection,
+    String uid,
+    PublicLogCard Function(QueryDocumentSnapshot<Map<String, dynamic>>) toCard,
+  ) async {
+    try {
+      return (await _ds.byOwner(collection, 'uid', uid)).map(toCard).toList();
+    } catch (e) {
+      debugPrint('My logs: skipped $collection ($e)');
+      return const [];
     }
   }
 

@@ -47,9 +47,11 @@ class ScLogCard extends StatelessWidget {
   final VoidCallback? onFlag;
   final bool showStatus;
 
+  static final _dateFormat = DateFormat('MM/dd/yyyy · h:mm a');
+
   @override
   Widget build(BuildContext context) {
-    final date = card.date == null ? '' : DateFormat('MM/dd/yyyy · h:mm a').format(card.date!);
+    final date = card.date == null ? '' : _dateFormat.format(card.date!);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),

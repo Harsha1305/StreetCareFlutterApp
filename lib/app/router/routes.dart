@@ -23,6 +23,9 @@ class Routes {
   static const logPeople = '/log/new/people';
   static const logConsent = '/log/new/consent';
   static const logSubmitted = '/log/submitted';
+
+  /// Submitted without a connection: saved on the phone, sent when back online.
+  static const logSubmittedQueued = '$logSubmitted?queued=1';
   static const login = '/login';
 
   /// `/log/new?step=n` (n = 1..7).

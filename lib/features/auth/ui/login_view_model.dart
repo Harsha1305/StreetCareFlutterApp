@@ -16,12 +16,14 @@ class LoginViewModel extends ViewModel<LoginUiState> {
   final AuthRepository _auth;
   final UserRepository _users;
 
+  static final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   Future<bool> signInWithGoogle() => _run(_auth.signInWithGoogle);
 
-  Future<bool> signInWithEmail(String email, String password) =>
-      _run(() => _auth.signInWithEmail(email, password));
-
-  static final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  Future<bool> signInWithEmail(String email, String password) {
+    if (email.trim().isEmpty || password.isEmpty) return _invalid('Enter your email and password.');
+    return _run(() => _auth.signInWithEmail(email, password));
+  }
 
   /// Create an account (ports the Kotlin SignUpFragment: name, email, password, optional organization).
   Future<bool> signUpWithEmail({
@@ -30,39 +32,38 @@ class LoginViewModel extends ViewModel<LoginUiState> {
     required String password,
     String organization = '',
   }) {
-    final error = name.trim().isEmpty
-        ? 'Enter your name.'
-        : !_emailRe.hasMatch(email.trim())
-            ? 'Enter a valid email address.'
-            : password.length < 6
-                ? 'Password must be at least 6 characters.'
-                : null;
-    if (error != null) {
-      state = LoginUiState(error: error);
-      return Future.value(false);
+    if (name.trim().isEmpty) return _invalid('Enter your name.');
+    if (!_emailRe.hasMatch(email.trim())) return _invalid('Enter a valid email address.');
+    if (password.length < minPasswordLength) {
+      return _invalid('Password must be at least $minPasswordLength characters.');
     }
-    return _run(() => _auth.signUpWithEmail(name, email, password),
-        organization: organization, failurePrefix: "Couldn't create your account.");
+    return _run(() => _auth.signUpWithEmail(name, email, password), organization: organization);
   }
 
   void clearMessages() => state = const LoginUiState();
 
   Future<void> sendPasswordReset(String email) async {
-    if (email.trim().isEmpty) {
-      state = const LoginUiState(error: 'Enter your email, then tap Forgot password.');
+    if (state.isLoading) return;
+    if (!_emailRe.hasMatch(email.trim())) {
+      state = const LoginUiState(error: 'Enter your email above, then tap Forgot password.');
       return;
     }
+    state = const LoginUiState(isLoading: true);
     final r = await _auth.sendPasswordReset(email);
-    state = r is Success
-        ? const LoginUiState(info: 'Password reset email sent.')
-        : const LoginUiState(error: "Couldn't send the reset email.");
+    state = switch (r) {
+      // Firebase does not say whether the account exists, and neither do we.
+      Success() => const LoginUiState(info: 'If an account exists for this email, a reset link is on its way.'),
+      Failure(:final failure) => LoginUiState(error: failure.message ?? "Couldn't send the reset email."),
+    };
   }
 
-  Future<bool> _run(
-    Future<Result<SignInResult>> Function() action, {
-    String organization = '',
-    String failurePrefix = 'Login failed.',
-  }) async {
+  Future<bool> _invalid(String message) {
+    state = LoginUiState(error: message);
+    return Future.value(false);
+  }
+
+  Future<bool> _run(Future<Result<SignInResult>> Function() action, {String organization = ''}) async {
+    if (state.isLoading) return false; // a fast double tap
     state = const LoginUiState(isLoading: true);
     final r = await action();
     switch (r) {
@@ -74,9 +75,8 @@ class LoginViewModel extends ViewModel<LoginUiState> {
         state = const LoginUiState();
         return true;
       case Failure(:final failure):
-        state = LoginUiState(
-          error: failure.kind == FailureKind.cancelled ? null : '$failurePrefix ${failure.message ?? ''}'.trim(),
-        );
+        // Closing the Google account picker is not an error.
+        state = LoginUiState(error: failure.kind == FailureKind.cancelled ? null : failure.message);
         return false;
     }
   }

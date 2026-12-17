@@ -38,6 +38,13 @@ class PersonInteractionViewModel extends ViewModel<PersonUiState> {
   /// Null = adding a new person.
   final int? index;
 
+  /// True once anything was typed or picked; leaving step 1 then asks first.
+  bool get hasChanges => _changed;
+  bool _changed = false;
+
+  /// Set when Save Person starts, so a second tap cannot add the person twice.
+  bool _saved = false;
+
   bool get hasDraft => _drafts.current != null;
   bool get isNew => index == null;
   bool get canSkip => LogStepRules.isPersonStepSkippable(state.step);
@@ -55,10 +62,13 @@ class PersonInteractionViewModel extends ViewModel<PersonUiState> {
     );
   }
 
-  void update(PersonInteraction Function(PersonInteraction p) change) =>
-      state = state.copyWith(person: change(state.person), errors: const {});
+  void update(PersonInteraction Function(PersonInteraction p) change) {
+    _changed = true;
+    state = state.copyWith(person: change(state.person), errors: const {});
+  }
 
   Future<LogNav> next() async {
+    if (state.isBusy || _saved) return const StayOnStep();
     final r = LogStepRules.validatePersonStep(state.step, state.person);
     if (!r.isValid) {
       state = state.copyWith(errors: r.errors);
@@ -72,13 +82,14 @@ class PersonInteractionViewModel extends ViewModel<PersonUiState> {
   }
 
   Future<LogNav> skip() async {
-    if (!canSkip) return const StayOnStep();
+    if (!canSkip || state.isBusy || _saved) return const StayOnStep();
     state = state.copyWith(step: state.step + 1, errors: const {});
     return const StayOnStep();
   }
 
   /// Step 1 Previous leaves without saving this person.
   LogNav previous() {
+    if (state.isBusy) return const StayOnStep();
     if (state.step > 1) {
       state = state.copyWith(step: state.step - 1, errors: const {});
       return const StayOnStep();
@@ -90,6 +101,7 @@ class PersonInteractionViewModel extends ViewModel<PersonUiState> {
   Future<LogNav> _saveAndClose() async {
     final d = _drafts.current;
     if (d == null) return const ShowStep(LogStep.when);
+    _saved = true;
     final people = [...d.log.people];
     final i = index;
     if (i != null && i >= 0 && i < people.length) {

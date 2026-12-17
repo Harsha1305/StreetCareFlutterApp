@@ -24,6 +24,10 @@ class PeopleListViewModel extends ChangeNotifier {
   /// One entry per person helped (Q5) at most.
   bool get canAddMore => people.length < peopleHelped;
 
+  /// More people entered than Q5 says were helped (Q5 was lowered afterwards).
+  /// Next stays off until a person is removed or Q5 is raised.
+  bool get tooMany => people.length > peopleHelped;
+
   LogNav add() => canAddMore ? const OpenPersonForm() : const StayOnStep();
   LogNav edit(int index) => OpenPersonForm(index);
 
@@ -32,11 +36,15 @@ class PeopleListViewModel extends ChangeNotifier {
     if (d == null || index < 0 || index >= people.length) return;
     final list = [...people]..removeAt(index);
     _drafts.put(d.copyWith(log: d.log.copyWith(people: list), isPristine: false));
-    await _drafts.save();
+    try {
+      await _drafts.save();
+    } catch (_) {
+      // Secure storage unavailable: kept in memory, saved on the next navigation.
+    }
   }
 
   LogNav previous() => const ShowStep(LogStep.perPersonDetails);
-  LogNav next() => const OpenConsent();
+  LogNav next() => tooMany ? const StayOnStep() : const OpenConsent();
 
   @override
   void dispose() {
