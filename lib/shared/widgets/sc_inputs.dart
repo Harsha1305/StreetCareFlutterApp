@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/sc_colors.dart';
@@ -64,10 +65,14 @@ class ScDateTimeField extends StatelessWidget {
     required this.onChanged,
     this.error,
     this.lastDate,
+    this.pickFrom,
   });
 
   final String label;
   final DateTime? value;
+
+  /// Where the picker opens while [value] is empty (for example End opens at Start).
+  final DateTime? pickFrom;
   final ValueChanged<DateTime> onChanged;
   final String? error;
 
@@ -76,7 +81,7 @@ class ScDateTimeField extends StatelessWidget {
 
   Future<void> _pick(BuildContext context) async {
     final last = lastDate ?? DateTime.now().add(const Duration(days: 365));
-    final base = value ?? DateTime.now();
+    final base = value ?? pickFrom ?? DateTime.now();
     final date = await showDatePicker(
       context: context,
       initialDate: base.isAfter(last) ? last : base,
@@ -110,14 +115,14 @@ class ScDateTimeField extends StatelessWidget {
   }
 }
 
-/// − value + stepper with min and max.
+/// − value + stepper with min and max. Tap the number to type it
+/// (stepping to 50 people one tap at a time is slow).
 class ScCounter extends StatelessWidget {
   const ScCounter({
     super.key,
     required this.label,
     required this.value,
-    required this.onDecrement,
-    required this.onIncrement,
+    required this.onChanged,
     this.min = 0,
     this.max = 999,
     this.error,
@@ -127,9 +132,18 @@ class ScCounter extends StatelessWidget {
   final int value;
   final int min;
   final int max;
-  final VoidCallback onDecrement;
-  final VoidCallback onIncrement;
+
+  /// Always called with a value between [min] and [max].
+  final ValueChanged<int> onChanged;
   final String? error;
+
+  Future<void> _type(BuildContext context) async {
+    final typed = await showDialog<int>(
+      context: context,
+      builder: (_) => _NumberDialog(label: label, value: value, min: min, max: max),
+    );
+    if (typed != null && typed != value) onChanged(typed.clamp(min, max));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -147,24 +161,35 @@ class ScCounter extends StatelessWidget {
             Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
             IconButton.outlined(
               tooltip: 'Decrease',
-              onPressed: value > min ? onDecrement : null,
+              onPressed: value > min ? () => onChanged(value - 1) : null,
               icon: const Icon(Icons.remove),
             ),
-            SizedBox(
-              width: 52,
-              child: Text(
-                '$value',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
+            Tooltip(
+              message: 'Type a number',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _type(context),
+                child: SizedBox(
+                  width: 52,
+                  height: 40,
+                  child: Center(
+                    child: Text(
+                      '$value',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.underline,
+                        decorationStyle: TextDecorationStyle.dotted,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
             IconButton.filled(
               tooltip: 'Increase',
-              onPressed: value < max ? onIncrement : null,
+              onPressed: value < max ? () => onChanged(value + 1) : null,
               icon: const Icon(Icons.add),
             ),
           ]),
@@ -177,6 +202,48 @@ class ScCounter extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Number entry for [ScCounter]. Owns its controller so it is disposed with the dialog.
+class _NumberDialog extends StatefulWidget {
+  const _NumberDialog({required this.label, required this.value, required this.min, required this.max});
+  final String label;
+  final int value;
+  final int min;
+  final int max;
+
+  @override
+  State<_NumberDialog> createState() => _NumberDialogState();
+}
+
+class _NumberDialogState extends State<_NumberDialog> {
+  late final _text = TextEditingController(text: '${widget.value}');
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _done() => Navigator.pop(context, int.tryParse(_text.text));
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.label),
+        content: TextField(
+          controller: _text,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          maxLength: '${widget.max}'.length,
+          decoration: InputDecoration(helperText: 'From ${widget.min} to ${widget.max}'),
+          onSubmitted: (_) => _done(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _done, child: const Text('OK')),
+        ],
+      );
 }
 
 /// The 8 support types as a multi-select list, with "Other" text when ticked.

@@ -21,16 +21,14 @@ class PeopleStep extends StatelessWidget {
         min: 1,
         max: LogStepRules.maxPeople,
         error: e['peopleHelped'],
-        onDecrement: () => vm.update((l) => l.copyWith(peopleHelped: l.peopleHelped - 1)),
-        onIncrement: () => vm.update((l) => l.copyWith(peopleHelped: l.peopleHelped + 1)),
+        onChanged: (v) => vm.update((l) => l.copyWith(peopleHelped: v)),
       ),
       ScCounter(
         label: 'Volunteers who joined you',
         value: log.peopleJoined,
         max: LogStepRules.maxPeople,
         error: e['peopleJoined'],
-        onDecrement: () => vm.update((l) => l.copyWith(peopleJoined: l.peopleJoined - 1)),
-        onIncrement: () => vm.update((l) => l.copyWith(peopleJoined: l.peopleJoined + 1)),
+        onChanged: (v) => vm.update((l) => l.copyWith(peopleJoined: v)),
       ),
     ]);
   }

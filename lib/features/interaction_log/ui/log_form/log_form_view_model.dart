@@ -123,6 +123,7 @@ class LogFormViewModel extends ViewModel<LogFormUiState> {
   Future<LogNav> next() async {
     final d = draft;
     if (d == null) return const ExitForm();
+    if (state.isBusy) return const StayOnStep(); // a save is running (for example a fast double tap)
     final result = LogStepRules.validate(d.step, d.log);
     if (!result.isValid) {
       state = state.copyWith(errors: result.errors);
@@ -135,21 +136,21 @@ class LogFormViewModel extends ViewModel<LogFormUiState> {
 
   Future<LogNav> skip() async {
     final d = draft;
-    if (d == null || !canSkip) return const StayOnStep();
+    if (d == null || !canSkip || state.isBusy) return const StayOnStep();
     return _leaveStep(d, StepStatus.skipped);
   }
 
   Future<LogNav> previous() async {
     final d = draft;
     final prev = d?.step.previous;
-    if (d == null || prev == null) return const StayOnStep();
+    if (d == null || prev == null || state.isBusy) return const StayOnStep();
     return _moveTo(d, prev);
   }
 
   /// Progress-dot tap: jump without validating (the dot shows what is still open).
   Future<LogNav> goToStep(LogStep target) async {
     final d = draft;
-    if (d == null || target == d.step) return const StayOnStep();
+    if (d == null || target == d.step || state.isBusy) return const StayOnStep();
     return _moveTo(d, target);
   }
 

@@ -38,7 +38,11 @@ class _LogFormScreenState extends State<LogFormScreen> {
   void didUpdateWidget(LogFormScreen old) {
     super.didUpdateWidget(old);
     final s = widget.requestedStep;
-    if (s != null && s != old.requestedStep) context.read<LogFormViewModel>().goToStepSilently(s);
+    if (s == null || s == old.requestedStep) return;
+    // didUpdateWidget runs during build: change the ViewModel after this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<LogFormViewModel>().goToStepSilently(s);
+    });
   }
 
   Future<void> _open() async {

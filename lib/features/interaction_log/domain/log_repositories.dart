@@ -6,10 +6,37 @@ import '../../auth/domain/app_user.dart';
 import 'interaction_log.dart';
 import 'public_log_card.dart';
 
+/// Document ids for one submission. Every retry of the same submission uses the
+/// same ids, so a write that timed out but still reaches the server later is
+/// overwritten by the retry instead of creating a duplicate log.
+class SubmissionIds {
+  SubmissionIds(this.logId, this._newHelpRequestId);
+
+  final String logId;
+  final String Function() _newHelpRequestId;
+  final _helpRequestIds = <String>[];
+
+  /// The first [count] help-request ids: the same ids on every call.
+  List<String> helpRequestIds(int count) {
+    while (_helpRequestIds.length < count) {
+      _helpRequestIds.add(_newHelpRequestId());
+    }
+    return _helpRequestIds.sublist(0, count);
+  }
+}
+
 abstract interface class InteractionLogRepository {
-  /// Writes one InteractionLog and one HelpRequest per person in a single batch.
-  /// Returns the new log id.
-  Future<Result<String>> submit(InteractionLog log, String uid, {UserRole role = UserRole.accountHolder});
+  /// Fresh ids for a new submission (no network call).
+  SubmissionIds newIds();
+
+  /// Writes one InteractionLog and one HelpRequest per person in a single batch,
+  /// under [ids]. Returns the log id.
+  Future<Result<String>> submit(
+    InteractionLog log,
+    String uid, {
+    required SubmissionIds ids,
+    UserRole role = UserRole.accountHolder,
+  });
 }
 
 /// The one owner of the in-progress draft, shared by the form, people and

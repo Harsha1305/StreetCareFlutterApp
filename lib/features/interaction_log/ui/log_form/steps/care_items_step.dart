@@ -17,8 +17,7 @@ class CareItemsStep extends StatelessWidget {
         label: 'Care items given',
         value: log.careItemsCount,
         error: vm.state.errors['careItemsCount'],
-        onDecrement: () => vm.update((l) => l.copyWith(careItemsCount: l.careItemsCount - 1)),
-        onIncrement: () => vm.update((l) => l.copyWith(careItemsCount: l.careItemsCount + 1)),
+        onChanged: (v) => vm.update((l) => l.copyWith(careItemsCount: v)),
       ),
       ScTextField(
         label: 'Items (for example: water, socks, granola bars)',

@@ -28,6 +28,7 @@ class WhenStep extends StatelessWidget {
         value: log.end,
         error: e['end'],
         lastDate: latest,
+        pickFrom: log.start, // the end is usually shortly after the start
         onChanged: (v) => vm.update((l) => l.copyWith(end: v)),
       ),
     ]);

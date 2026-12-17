@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../shared/widgets/sc_dialogs.dart';
 import '../../../../shared/widgets/sc_inputs.dart';
 import '../../../../shared/widgets/sc_question_scaffold.dart';
 import '../../domain/log_nav.dart';
@@ -31,10 +32,26 @@ class PersonInteractionScreen extends StatelessWidget {
       if (context.mounted) handleLogNav(context, nav);
     }
 
+    // Back on step 1 leaves this person: ask before throwing away what was entered.
+    Future<void> back() async {
+      if (s.step == 1 && vm.hasChanges) {
+        final discard = await showScConfirm(
+          context,
+          title: vm.isNew ? 'Discard this person?' : 'Discard your changes?',
+          message: 'What you entered for this person will not be saved.',
+          confirmLabel: 'Discard',
+          cancelLabel: 'Keep Editing',
+          destructive: true,
+        );
+        if (discard != true || !context.mounted) return;
+      }
+      handleLogNav(context, vm.previous());
+    }
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) handleLogNav(context, vm.previous());
+        if (!didPop) back();
       },
       child: ScQuestionScaffold(
         stepNumber: s.step,
@@ -45,10 +62,10 @@ class PersonInteractionScreen extends StatelessWidget {
         canGoBack: true,
         nextLabel: s.step == PersonInteractionViewModel.stepCount ? 'Save Person' : 'Next',
         busy: s.isBusy,
-        onBack: () => handleLogNav(context, vm.previous()),
+        onBack: back,
         onNext: () => go(vm.next()),
         onSkip: () => go(vm.skip()),
-        onPrevious: () => handleLogNav(context, vm.previous()),
+        onPrevious: back,
         child: KeyedSubtree(key: ValueKey(s.step), child: _body(vm)),
       ),
     );
