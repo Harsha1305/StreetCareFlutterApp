@@ -55,5 +55,10 @@ class FirebaseAuthDS {
   }
 
   Future<void> signOut() => _auth.signOut();
+
+  bool get hasPasswordProvider =>
+      _auth.currentUser?.providerData.any((p) => p.providerId == EmailAuthProvider.PROVIDER_ID) ?? false;
+
+  DateTime? get lastSignInTime => _auth.currentUser?.metadata.lastSignInTime;
   Future<void> deleteCurrentUser() async => _auth.currentUser?.delete();
 }

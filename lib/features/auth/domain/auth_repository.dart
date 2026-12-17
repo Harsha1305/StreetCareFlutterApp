@@ -15,7 +15,15 @@ abstract interface class AuthRepository {
   Future<Result<SignInResult>> signUpWithEmail(String name, String email, String password);
   Future<Result<void>> sendPasswordReset(String email);
   Future<Result<void>> changePassword(String current, String next);
+
+  /// True if the account signs in with email and password (Google-only accounts have no password).
+  bool get usesPassword;
   Future<void> signOut();
+
+  /// True if the user signed in a few minutes ago. Firebase only deletes an
+  /// account after a recent sign-in, so check this before deleting any data.
+  bool get signedInRecently;
+
   Future<Result<void>> deleteAccount();
 }
 
